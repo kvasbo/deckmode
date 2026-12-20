@@ -190,6 +190,29 @@ func TestReplugDrawsEverythingAgain(t *testing.T) {
 	}
 }
 
+// The deck is opened again every hour without a press, by then dimmed. It
+// stays dim, and a press still wakes it.
+func TestReopenWhileDimmedStaysDim(t *testing.T) {
+	f := newFixture(t)
+	f.at = f.at.Add(time.Hour)
+	f.c.checkIdle()
+	f.c.Handle(Event{Kind: DeckDown})
+	f.deck.keys, f.deck.brightness = nil, nil
+
+	f.c.Handle(Event{Kind: DeckUp})
+	if len(f.deck.keys) != 3 {
+		t.Errorf("drew %d keys, want all 3", len(f.deck.keys))
+	}
+	if !slices.Equal(f.deck.brightness, []int{dimBrightness}) {
+		t.Errorf("brightness = %v, want it kept dim", f.deck.brightness)
+	}
+
+	f.c.Handle(Event{Kind: KeyPressed, Key: 1})
+	if !slices.Equal(f.deck.brightness, []int{dimBrightness, 60}) {
+		t.Errorf("brightness = %v, want a press to wake it", f.deck.brightness)
+	}
+}
+
 func TestOnlyChangedKeysAreDrawn(t *testing.T) {
 	f := newFixture(t)
 	f.c.Handle(Event{Kind: StateIn, Payload: "power"})

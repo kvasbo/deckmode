@@ -100,10 +100,15 @@ func (c *Controller) Handle(ev Event) {
 	switch ev.Kind {
 	case DeckUp:
 		c.deckUp = true
-		c.dimmed = false
-		c.lastActive = c.now()
 		c.shown = map[int]KeyView{}
-		c.setBrightness(c.cfg.Brightness)
+		// A dimmed deck that comes back is most likely the hourly reopen
+		// (see hidDeck.session): it stays dim until a press.
+		if c.dimmed {
+			c.setBrightness(min(dimBrightness, c.cfg.Brightness))
+		} else {
+			c.lastActive = c.now()
+			c.setBrightness(c.cfg.Brightness)
+		}
 	case DeckDown:
 		c.deckUp = false
 	case KeyPressed:

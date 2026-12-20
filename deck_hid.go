@@ -16,6 +16,11 @@ import (
 // pollInterval is how often a missing or busy deck is looked for.
 const pollInterval = 2 * time.Second
 
+// reopenAfter: a deck without a press for this long is closed and opened
+// again. Once, the presses stopped coming for three weeks while drawing
+// still worked and nothing was logged; a restart brought them back.
+const reopenAfter = time.Hour
+
 // hidDeck is the real Deck. It looks for a Stream Deck for as long as the
 // program runs, so unplugging, replugging or quitting the app that holds it
 // needs no restart.
@@ -55,6 +60,7 @@ func (d *hidDeck) session(ctx context.Context, events chan<- Event) error {
 		return err
 	}
 
+	pressed := make(chan struct{}, 1)
 	err = dev.ForEachKey(func(k streamdeck.KeyID) error {
 		if err := dev.ClearKey(k); err != nil {
 			return err
@@ -62,6 +68,10 @@ func (d *hidDeck) session(ctx context.Context, events chan<- Event) error {
 		index := int(k - streamdeck.KEY_1)
 		return dev.AddKeyHandler(k, func(*streamdeck.Device, *streamdeck.Key) error {
 			send(ctx, events, Event{Kind: KeyPressed, Key: index})
+			select {
+			case pressed <- struct{}{}:
+			default:
+			}
 			return nil
 		})
 	})
@@ -84,20 +94,34 @@ func (d *hidDeck) session(ctx context.Context, events chan<- Event) error {
 	gone := make(chan error, 1)
 	go func() { gone <- dev.Listen(nil) }()
 
-	select {
-	case err = <-gone:
-		slog.Warn("Stream Deck disconnected", "err", err)
-		d.forget()
-		send(ctx, events, Event{Kind: DeckDown})
-		dev.Close()
-		return nil
-	case <-ctx.Done():
-		// A dark panel, rather than keys that look alive with nothing behind.
-		d.forget()
-		_ = dev.ForEachKey(dev.ClearKey)
-		dev.Close()
-		<-gone
-		return nil
+	quiet := time.NewTimer(reopenAfter)
+	defer quiet.Stop()
+	for {
+		select {
+		case <-pressed:
+			quiet.Reset(reopenAfter)
+		case <-quiet.C:
+			// Run opens it again after pollInterval.
+			slog.Info("no key pressed for a while; opening the Stream Deck again", "after", reopenAfter)
+			d.forget()
+			send(ctx, events, Event{Kind: DeckDown})
+			dev.Close()
+			<-gone
+			return nil
+		case err = <-gone:
+			slog.Warn("Stream Deck disconnected", "err", err)
+			d.forget()
+			send(ctx, events, Event{Kind: DeckDown})
+			dev.Close()
+			return nil
+		case <-ctx.Done():
+			// A dark panel, rather than keys that look alive with nothing behind.
+			d.forget()
+			_ = dev.ForEachKey(dev.ClearKey)
+			dev.Close()
+			<-gone
+			return nil
+		}
 	}
 }
 

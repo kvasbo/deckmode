@@ -11,6 +11,8 @@ software, no Companion. It runs in the background on a Mac with Apple silicon.
   backoff, and presses meanwhile send nothing.
 - Unplug the deck whenever: it is picked up again when it comes back.
 - The panel dims after a configurable idle time, and any key wakes it.
+- After an hour without a press it opens the deck again, and the keys blink once. Once the presses
+  stopped coming for weeks, silently, until a restart; this brings them back within the hour.
 
 ## What the screen must do
 
